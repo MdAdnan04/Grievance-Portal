@@ -1,0 +1,55 @@
+'use client';
+
+import Link from 'next/link';
+import type { Ticket } from '@/types';
+import { StatusBadge, PriorityBadge } from '@/components/ui/badge';
+import { formatRelativeTime } from '@/lib/utils';
+
+export function TicketCard({ ticket }: { ticket: Ticket }) {
+  const thumbnail = ticket.media?.[0];
+
+  return (
+    <Link
+      href={`/tickets/${ticket.id}`}
+      className="block bg-white rounded-xl border border-secondary-200 shadow-card hover:shadow-soft transition-shadow overflow-hidden"
+    >
+      <div className="flex gap-4 p-4">
+        {thumbnail && (
+          <div className="h-20 w-20 rounded-lg overflow-hidden bg-secondary-100 flex-shrink-0">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={`https://placehold.co/80x80/e2e8f0/64748b?text=IMG`}
+              alt=""
+              className="h-full w-full object-cover"
+            />
+          </div>
+        )}
+        <div className="flex-1 min-w-0">
+          <div className="flex items-start justify-between gap-2">
+            <h3 className="text-sm font-semibold text-secondary-900 truncate">
+              {ticket.title}
+            </h3>
+            <PriorityBadge priority={ticket.priority} />
+          </div>
+          <p className="text-xs text-secondary-400 mt-0.5">
+            #{ticket.ticketNumber} · {ticket.department?.name || 'Unassigned'}
+          </p>
+          {ticket.description && (
+            <p className="text-sm text-secondary-500 mt-1 line-clamp-2">{ticket.description}</p>
+          )}
+          <div className="flex items-center gap-3 mt-2">
+            <StatusBadge status={ticket.status} />
+            <span className="text-xs text-secondary-400">
+              {formatRelativeTime(ticket.createdAt)}
+            </span>
+            {!!ticket._count?.reporters && ticket._count.reporters > 1 && (
+              <span className="text-xs text-secondary-400">
+                · {ticket._count.reporters} reports
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
+    </Link>
+  );
+}

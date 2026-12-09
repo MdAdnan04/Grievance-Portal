@@ -1,0 +1,486 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                String    @id @default(uuid()) @map("id")
+  phone             String    @unique @map("phone")
+  email             String?   @unique @map("email")
+  name              String    @map("name")
+  role              UserRole  @default(CITIZEN) @map("role")
+  avatarUrl         String?   @map("avatar_url")
+  isActive          Boolean   @default(true) @map("is_active")
+  emailVerifiedAt   DateTime? @map("email_verified_at")
+  phoneVerifiedAt   DateTime? @map("phone_verified_at")
+  lastLoginAt       DateTime? @map("last_login_at")
+  departmentId      String?   @map("department_id")
+  department        Department?   @relation(fields: [departmentId], references: [id])
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+  deletedAt         DateTime? @map("deleted_at")
+
+  ticketsCreated    Ticket[]       @relation("TicketCreator")
+  ticketsAssigned   Ticket[]       @relation("TicketAssignedCrew")
+  ticketsSupervised Ticket[]       @relation("TicketSupervisor")
+  ticketsClosed     Ticket[]       @relation("TicketClosedBy")
+  media             Media[]        @relation("MediaUploader")
+  fieldProofs       FieldProof[]   @relation("FieldProofCrew")
+  fieldProofsVerified FieldProof[] @relation("FieldProofVerifiedBy")
+  slaBreachesAcknowledged SlaBreach[] @relation("SlaBreachAcknowledgedBy")
+  verifications     CitizenVerification[] @relation("VerificationReporter")
+  notifications     Notification[]
+  pushSubscriptions PushSubscription[]
+  repeatFailures    RepeatFailure[] @relation("RepeatFailureCrew")
+  auditLogs         AuditLog[]
+  offlineSyncQueue  OfflineSyncQueue[]
+  ticketReporters   TicketReporter[]
+
+  @@index([phone])
+  @@index([email])
+  @@index([role])
+  @@index([isActive])
+  @@map("users")
+}
+
+model Department {
+  id             String   @id @default(uuid()) @map("id")
+  slug           String   @unique @map("slug")
+  name           String   @map("name")
+  description    String?  @map("description")
+  contactEmail   String?  @map("contact_email")
+  contactPhone   String?  @map("contact_phone")
+  wardPolygon    Unsupported("GEOMETRY(MULTIPOLYGON, 4326)")? @map("ward_polygon")
+  zonePolygon    Unsupported("GEOMETRY(MULTIPOLYGON, 4326)")? @map("zone_polygon")
+  assetPolygons  Json     @default("[]") @map("asset_polygons")
+  slaConfig      Json     @default("{}") @map("sla_config")
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  categories     Category[]
+  tickets        Ticket[]
+  slaPolicies    SlaPolicy[] @relation("DepartmentSlaPolicies")
+  scores         DepartmentScore[]
+  users          User[]
+  repeatFailures RepeatFailure[] @relation("RepeatFailureDepartment")
+
+  @@index([slug])
+  @@map("departments")
+}
+
+model Category {
+  id                    String   @id @default(uuid()) @map("id")
+  departmentId          String   @map("department_id")
+  department            Department @relation(fields: [departmentId], references: [id])
+  slug                  String   @map("slug")
+  name                  String   @map("name")
+  description           String?  @map("description")
+  icon                  String?  @map("icon")
+  slaHours              Json     @default("{}") @map("sla_hours")
+  requiresFieldProof    Boolean  @default(true) @map("requires_field_proof")
+  isActive              Boolean  @default(true) @map("is_active")
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+
+  tickets               Ticket[]
+  slaPolicies           SlaPolicy[]
+
+  @@unique([departmentId, slug])
+  @@index([departmentId])
+  @@index([slug])
+  @@map("categories")
+}
+
+model Ticket {
+  id                    String        @id @default(uuid()) @map("id")
+  ticketNumber          String        @unique @map("ticket_number")
+  canonicalTicketId     String?       @map("canonical_ticket_id")
+  canonicalTicket       Ticket?       @relation("TicketMerges", fields: [canonicalTicketId], references: [id])
+  mergedTickets         Ticket[]      @relation("TicketMerges")
+  reportCount           Int           @default(1) @map("report_count")
+  title                 String        @map("title")
+  description           String?       @map("description")
+  location              Unsupported("GEOGRAPHY(POINT, 4326)") @map("location")
+  locationAccuracyMeters Int?         @map("location_accuracy_meters")
+  locationVerified      Boolean       @default(false) @map("location_verified")
+  address               String?       @map("address")
+  wardId                String?       @map("ward_id")
+  zoneId                String?       @map("zone_id")
+  departmentId          String?       @map("department_id")
+  department            Department?   @relation(fields: [departmentId], references: [id])
+  categoryId            String?       @map("category_id")
+  category              Category?     @relation(fields: [categoryId], references: [id])
+  severity              String?       @map("severity")
+  priority              TicketPriority @default(STANDARD) @map("priority")
+  status                TicketStatus  @default(SUBMITTED) @map("status")
+  aiClassification      Json?         @map("ai_classification")
+  aiConfidence          Decimal?      @db.Decimal(3,2) @map("ai_confidence")
+  embeddings            Unsupported("VECTOR(768)")? @map("embeddings")
+  assignedCrewId        String?       @map("assigned_crew_id")
+  assignedCrew          User?         @relation("TicketAssignedCrew", fields: [assignedCrewId], references: [id])
+  assignedSupervisorId  String?       @map("assigned_supervisor_id")
+  assignedSupervisor    User?         @relation("TicketSupervisor", fields: [assignedSupervisorId], references: [id])
+  slaDueAt              DateTime?     @map("sla_due_at")
+  slaPausedAt           DateTime?     @map("sla_paused_at")
+  slaBreachLevel        SlaTier?      @map("sla_breach_level")
+  closedAt              DateTime?     @map("closed_at")
+  closedById            String?       @map("closed_by")
+  closedBy              User?         @relation("TicketClosedBy", fields: [closedById], references: [id])
+  cancellationReason    String?       @map("cancellation_reason")
+  createdById           String        @map("created_by")
+  createdBy             User          @relation("TicketCreator", fields: [createdById], references: [id])
+  createdAt             DateTime      @default(now()) @map("created_at")
+  updatedAt             DateTime      @updatedAt @map("updated_at")
+  deletedAt             DateTime?     @map("deleted_at")
+
+  media                 Media[]
+  fieldProofs           FieldProof[]
+  verifications         CitizenVerification[]
+  reporters             TicketReporter[]
+  slaBreaches           SlaBreach[]
+  repeatFailuresAsOriginal RepeatFailure[] @relation("OriginalTicket")
+  repeatFailuresAsNew   RepeatFailure[] @relation("NewTicket")
+  notifications         Notification[]
+
+  @@index([canonicalTicketId])
+  @@index([status])
+  @@index([priority])
+  @@index([departmentId])
+  @@index([categoryId])
+  @@index([location])
+  @@index([assignedCrewId])
+  @@index([slaDueAt])
+  @@index([createdById])
+  @@index([createdAt])
+  @@map("tickets")
+}
+
+model TicketReporter {
+  id                    String   @id @default(uuid()) @map("id")
+  ticketId              String   @map("ticket_id")
+  ticket                Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  userId                String   @map("user_id")
+  user                  User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  isOriginalReporter    Boolean  @default(false) @map("is_original_reporter")
+  joinedAt              DateTime @default(now()) @map("joined_at")
+  notificationPreferences Json   @default("{}") @map("notification_preferences")
+  verifiedAt            DateTime? @map("verified_at")
+  verificationVote      String?  @map("verification_vote")
+
+  @@unique([ticketId, userId])
+  @@index([ticketId])
+  @@index([userId])
+  @@map("ticket_reporters")
+}
+
+model Media {
+  id                   String     @id @default(uuid()) @map("id")
+  ticketId             String     @map("ticket_id")
+  ticket               Ticket     @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  uploadedById         String     @map("uploaded_by")
+  uploadedBy           User       @relation("MediaUploader", fields: [uploadedById], references: [id])
+  type                 MediaType  @map("type")
+  mimeType             String     @map("mime_type")
+  fileSize             BigInt     @map("file_size")
+  s3Key                String     @map("s3_key")
+  s3Bucket             String     @map("s3_bucket")
+  thumbnailS3Key       String?    @map("thumbnail_s3_key")
+  width                Int?       @map("width")
+  height               Int?       @map("height")
+  durationSeconds      Int?       @map("duration_seconds")
+  exifData             Json?      @map("exif_data")
+  gpsLatitude          Decimal?   @db.Decimal(10,8) @map("gps_latitude")
+  gpsLongitude         Decimal?   @db.Decimal(11,8) @map("gps_longitude")
+  gpsAccuracyMeters    Int?       @map("gps_accuracy_meters")
+  capturedAt           DateTime?  @map("captured_at")
+  isLiveCapture        Boolean    @default(false) @map("is_live_capture")
+  isFieldProof         Boolean    @default(false) @map("is_field_proof")
+  verificationResult   VerificationResult? @map("verification_result")
+  verificationDetails  Json?      @map("verification_details")
+  createdAt            DateTime   @default(now()) @map("created_at")
+
+  fieldProofs          FieldProof[]
+  citizenVerificationsAsDisputeMedia CitizenVerification[] @relation("CitizenVerificationDisputeMedia")
+
+  @@index([ticketId])
+  @@index([uploadedById])
+  @@index([isFieldProof])
+  @@map("media")
+}
+
+model SlaPolicy {
+  id                   String        @id @default(uuid()) @map("id")
+  categoryId           String        @map("category_id")
+  category             Category      @relation(fields: [categoryId], references: [id])
+  departmentId         String?       @map("department_id")
+  department           Department?   @relation("DepartmentSlaPolicies", fields: [departmentId], references: [id])
+  priority             TicketPriority @map("priority")
+  responseHours        Int           @map("response_hours")
+  resolutionHours      Int           @map("resolution_hours")
+  l1EscalationHours    Int?          @map("l1_escalation_hours")
+  l2EscalationHours    Int?          @map("l2_escalation_hours")
+  l3EscalationHours    Int?          @map("l3_escalation_hours")
+  isActive             Boolean       @default(true) @map("is_active")
+  createdAt            DateTime      @default(now()) @map("created_at")
+  updatedAt            DateTime      @updatedAt @map("updated_at")
+
+  @@unique([categoryId, priority])
+  @@map("sla_policies")
+}
+
+model SlaBreach {
+  id                String   @id @default(uuid()) @map("id")
+  ticketId          String   @map("ticket_id")
+  ticket            Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  tier              SlaTier  @map("tier")
+  breachedAt        DateTime @default(now()) @map("breached_at")
+  notifiedUsers     String[] @map("notified_users")
+  acknowledgedAt    DateTime? @map("acknowledged_at")
+  acknowledgedById  String?  @map("acknowledged_by")
+  acknowledgedBy    User?    @relation("SlaBreachAcknowledgedBy", fields: [acknowledgedById], references: [id])
+  resolvedAt        DateTime? @map("resolved_at")
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  @@index([ticketId])
+  @@index([tier])
+  @@index([breachedAt])
+  @@map("sla_breaches")
+}
+
+model FieldProof {
+  id                      String            @id @default(uuid()) @map("id")
+  ticketId                String            @map("ticket_id")
+  ticket                  Ticket            @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  crewId                  String            @map("crew_id")
+  crew                    User              @relation("FieldProofCrew", fields: [crewId], references: [id])
+  mediaId                 String            @map("media_id")
+  media                   Media             @relation(fields: [mediaId], references: [id])
+  gpsLocation             Unsupported("GEOGRAPHY(POINT, 4326)") @map("gps_location")
+  distanceFromTicketMeters Decimal          @db.Decimal(8,2) @map("distance_from_ticket_meters")
+  withinGeofence          Boolean           @default(false) @map("within_geofence")
+  capturedAt              DateTime          @map("captured_at")
+  deviceInfo              Json?             @map("device_info")
+  offlineQueueId          String?           @map("offline_queue_id")
+  syncedAt                DateTime?         @map("synced_at")
+  verificationResult      VerificationResult? @map("verification_result")
+  verificationDetails     Json?             @map("verification_details")
+  verifiedAt              DateTime?         @map("verified_at")
+  verifiedById            String?           @map("verified_by")
+  verifiedBy              User?             @relation("FieldProofVerifiedBy", fields: [verifiedById], references: [id])
+  createdAt               DateTime          @default(now()) @map("created_at")
+
+  @@index([ticketId])
+  @@index([crewId])
+  @@index([syncedAt])
+  @@map("field_proofs")
+}
+
+model CitizenVerification {
+  id                String   @id @default(uuid()) @map("id")
+  ticketId          String   @map("ticket_id")
+  ticket            Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  reporterId        String   @map("reporter_id")
+  reporter          User     @relation("VerificationReporter", fields: [reporterId], references: [id])
+  vote              String   @map("vote")
+  reason            String?  @map("reason")
+  disputeMediaId    String?  @map("dispute_media_id")
+  disputeMedia      Media?   @relation("CitizenVerificationDisputeMedia", fields: [disputeMediaId], references: [id])
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  @@index([ticketId])
+  @@index([reporterId])
+  @@map("citizen_verifications")
+}
+
+model RepeatFailure {
+  id                      String   @id @default(uuid()) @map("id")
+  originalTicketId        String   @map("original_ticket_id")
+  originalTicket          Ticket   @relation("OriginalTicket", fields: [originalTicketId], references: [id])
+  newTicketId             String   @map("new_ticket_id")
+  newTicket               Ticket   @relation("NewTicket", fields: [newTicketId], references: [id])
+  distanceMeters          Decimal  @db.Decimal(8,2) @map("distance_meters")
+  daysBetween             Int      @map("days_between")
+  semanticSimilarity      Decimal  @db.Decimal(3,2) @map("semantic_similarity")
+  vlmSimilarity           Decimal  @db.Decimal(3,2) @map("vlm_similarity")
+  isConfirmed             Boolean  @default(false) @map("is_confirmed")
+  responsibleCrewId       String?  @map("responsible_crew_id")
+  responsibleCrew         User?    @relation("RepeatFailureCrew", fields: [responsibleCrewId], references: [id])
+  responsibleDepartmentId String?  @map("responsible_department_id")
+  responsibleDepartment   Department? @relation("RepeatFailureDepartment", fields: [responsibleDepartmentId], references: [id])
+  penaltyPoints           Int      @default(0) @map("penalty_points")
+  escalatedToAuditor      Boolean  @default(false) @map("escalated_to_auditor")
+  createdAt               DateTime @default(now()) @map("created_at")
+  confirmedAt             DateTime? @map("confirmed_at")
+
+  @@index([originalTicketId])
+  @@index([newTicketId])
+  @@index([responsibleCrewId])
+  @@map("repeat_failures")
+}
+
+model DepartmentScore {
+  id                        String   @id @default(uuid()) @map("id")
+  departmentId              String   @map("department_id")
+  department                Department @relation(fields: [departmentId], references: [id])
+  periodStart               DateTime @db.Date @map("period_start")
+  periodEnd                 DateTime @db.Date @map("period_end")
+  totalTickets              Int      @default(0) @map("total_tickets")
+  slaComplianceRate         Decimal  @default(100) @db.Decimal(5,2) @map("sla_compliance_rate")
+  avgResponseTimeHours      Decimal? @db.Decimal(8,2) @map("avg_response_time_hours")
+  avgResolutionTimeHours    Decimal? @db.Decimal(8,2) @map("avg_resolution_time_hours")
+  repeatFailureCount        Int      @default(0) @map("repeat_failure_count")
+  repeatFailurePenalty      Int      @default(0) @map("repeat_failure_penalty")
+  citizenSatisfactionScore  Decimal? @db.Decimal(3,2) @map("citizen_satisfaction_score")
+  createdAt                 DateTime @default(now()) @map("created_at")
+
+  @@unique([departmentId, periodStart, periodEnd])
+  @@index([departmentId])
+  @@index([periodStart, periodEnd])
+  @@map("department_scores")
+}
+
+model Notification {
+  id        String   @id @default(uuid()) @map("id")
+  userId    String   @map("user_id")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ticketId  String?  @map("ticket_id")
+  ticket    Ticket?  @relation(fields: [ticketId], references: [id], onDelete: SetNull)
+  type      String   @map("type")
+  title     String   @map("title")
+  body      String?  @map("body")
+  channels  NotificationChannel[] @map("channels")
+  payload   Json     @default("{}") @map("payload")
+  sentAt    DateTime? @map("sent_at")
+  readAt    DateTime? @map("read_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([userId])
+  @@index([ticketId])
+  @@index([userId, readAt])
+  @@map("notifications")
+}
+
+model AuditLog {
+  id          String   @id @default(uuid()) @map("id")
+  userId      String?  @map("user_id")
+  user        User?    @relation(fields: [userId], references: [id])
+  action      String   @map("action")
+  resourceType String   @map("resource_type")
+  resourceId  String?  @map("resource_id")
+  oldValues   Json?    @map("old_values")
+  newValues   Json?    @map("new_values")
+  ipAddress   String?  @map("ip_address")
+  userAgent   String?  @map("user_agent")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@index([userId])
+  @@index([resourceType, resourceId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+model PushSubscription {
+  id        String   @id @default(uuid()) @map("id")
+  userId    String   @map("user_id")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint  String   @map("endpoint")
+  p256dhKey String   @map("p256dh_key")
+  authKey   String   @map("auth_key")
+  userAgent String?  @map("user_agent")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@unique([userId, endpoint])
+  @@index([userId])
+  @@map("push_subscriptions")
+}
+
+model OtpCode {
+  id        String   @id @default(uuid()) @map("id")
+  phone     String   @map("phone")
+  code      String   @map("code")
+  purpose   String   @default("login") @map("purpose")
+  expiresAt DateTime @map("expires_at")
+  consumedAt DateTime? @map("consumed_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([phone])
+  @@index([expiresAt])
+  @@map("otp_codes")
+}
+
+model OfflineSyncQueue {
+  id            String   @id @default(uuid())
+  crewId        String
+  crew          User     @relation(fields: [crewId], references: [id])
+  operationType String
+  payload       Json
+  status        String   @default("pending")
+  retries       Int      @default(0)
+  lastError     String?
+  createdAt     DateTime @default(now())
+  syncedAt      DateTime?
+
+  @@index([crewId])
+  @@index([status])
+  @@map("offline_sync_queue")
+}
+
+enum UserRole {
+  CITIZEN
+  FIELD_CREW
+  DEPT_SUPERVISOR
+  DEPT_HEAD
+  CITY_AUDITOR
+  ADMIN
+}
+
+enum TicketStatus {
+  SUBMITTED
+  ROUTED
+  TRIAGE_QUEUE                 @map("TRIAGEQUEUE")
+  ASSIGNED
+  IN_PROGRESS                  @map("INPROGRESS")
+  PENDING_FIELD_PROOF          @map("PENDINGFIELDPROOF")
+  PENDING_CITIZEN_VERIFICATION @map("PENDINGCITIZENVERIFICATION")
+  DISPUTED
+  CLOSED
+  CANCELLED
+}
+
+enum TicketPriority {
+  LOW
+  STANDARD
+  HIGH
+  CRITICAL
+}
+
+enum MediaType {
+  IMAGE
+  VIDEO
+  AUDIO
+}
+
+enum VerificationResult {
+  PASS
+  FAIL
+  INCONCLUSIVE
+}
+
+enum SlaTier {
+  L1
+  L2
+  L3
+}
+
+enum NotificationChannel {
+  SMS
+  WHATSAPP
+  EMAIL
+  PUSH
+  IN_APP
+}
