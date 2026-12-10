@@ -1,4 +1,4 @@
-﻿import { z } from 'zod';
+import { z } from 'zod';
 
 export const phoneSchema = z.string().regex(/^\+?[1-9]\d{1,14}$/, 'Invalid phone number format');
 
@@ -74,6 +74,32 @@ export const otpSchema = z.object({
   code: z.string().length(6),
   purpose: z.enum(['login', 'register', 'verify']).default('login'),
 });
+
+export const registerSchema = z.object({
+  username: z
+    .string()
+    .min(3, 'Username must be at least 3 characters')
+    .max(30, 'Username must be at most 30 characters')
+    .regex(/^[a-zA-Z0-9_]+$/, 'Username can only contain letters, numbers, and underscores'),
+  phone: phoneSchema,
+  email: z.string().email('Invalid email address'),
+  dateOfBirth: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'Date of birth must be YYYY-MM-DD')
+    .refine((val) => {
+      const dob = new Date(val);
+      return !Number.isNaN(dob.getTime()) && dob < new Date();
+    }, 'Date of birth must be in the past'),
+  location: z.string().min(3, 'Location/address is required').max(255),
+  state: z.string().min(2, 'State is required').max(100),
+  district: z.string().min(2, 'District is required').max(100),
+  city: z.string().min(2, 'City is required').max(100),
+  pinCode: z.string().regex(/^\d{6}$/, 'PIN code must be 6 digits'),
+  captchaId: z.string().uuid('Invalid CAPTCHA ID'),
+  captchaAnswer: z.string().min(4, 'CAPTCHA answer is required').max(10),
+});
+
+export const completeProfileSchema = registerSchema.omit({ phone: true });
 
 export const departmentSchema = z.object({
   slug: z.string().min(2).max(50).regex(/^[a-z0-9-]+$/),

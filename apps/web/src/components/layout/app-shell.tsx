@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useAuthStore, useUIStore } from '@/lib/stores';
 import { cn, getRoleColor } from '@/lib/utils';
 import type { UserRole } from '@/types';
+import { CompleteProfileModal } from '@/components/complete-profile-modal';
 
 interface NavItem {
   href: string;
@@ -148,6 +149,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </aside>
 
       <div className={cn('flex-1 flex flex-col transition-all duration-200', sidebarOpen ? 'lg:ml-64' : 'lg:ml-20')}>
+        <CompleteProfileModal />
         <header className="h-16 bg-white border-b border-secondary-200 flex items-center justify-between px-4 lg:px-6 sticky top-0 z-20">
           <button
             className="lg:hidden text-secondary-600"

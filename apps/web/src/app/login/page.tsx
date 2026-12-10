@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useSendOtp, useVerifyOtp } from '@/hooks/use-api';
 import { useAuthStore } from '@/lib/stores';
@@ -8,6 +9,7 @@ import { setTokens, setUser } from '@/lib/auth-storage';
 import { toast } from '@/lib/toast';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { isProfileComplete } from '@/components/complete-profile-modal';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -45,7 +47,11 @@ export default function LoginPage() {
           setAuth(user, accessToken, refreshToken);
           setTokens(accessToken, refreshToken);
           setUser(user);
-          toast.success('Welcome', `Signed in as ${user.name}`);
+          if (!isProfileComplete(user)) {
+            toast.warning('Complete registration', 'Please fill in your address, date of birth, and profile details.');
+          } else {
+            toast.success('Welcome', `Signed in as ${user.name}`);
+          }
           router.replace('/');
         },
         onError: (err: any) => {
@@ -110,6 +116,13 @@ export default function LoginPage() {
               </button>
             </form>
           )}
+
+          <div className="mt-6 pt-5 border-t border-secondary-200 text-center text-sm text-secondary-600">
+            New user?{' '}
+            <Link href="/register" className="font-medium text-primary-600 hover:text-primary-700">
+              Create an account
+            </Link>
+          </div>
         </div>
       </div>
     </div>

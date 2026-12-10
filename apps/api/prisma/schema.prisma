@@ -9,9 +9,16 @@ datasource db {
 
 model User {
   id                String    @id @default(uuid()) @map("id")
+  username          String?   @unique @map("username")
   phone             String    @unique @map("phone")
   email             String?   @unique @map("email")
   name              String    @map("name")
+  dateOfBirth       DateTime? @map("date_of_birth") @db.Date
+  location          String?   @map("location")
+  state             String?   @map("state")
+  district          String?   @map("district")
+  city              String?   @map("city")
+  pinCode           String?   @map("pin_code")
   role              UserRole  @default(CITIZEN) @map("role")
   avatarUrl         String?   @map("avatar_url")
   isActive          Boolean   @default(true) @map("is_active")

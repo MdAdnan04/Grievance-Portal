@@ -16,6 +16,8 @@ import type {
   Category,
   Notification,
   Media,
+  RegisterInput,
+  CompleteProfileInput,
 } from '@/types';
 
 const ticketKeys = {
@@ -150,6 +152,29 @@ export function useMe(options?: UseQueryOptions<User>) {
 export function useSendOtp(options?: UseMutationOptions<any, Error, { phone: string; purpose?: string }>) {
   return useMutation({
     mutationFn: (data) => api.post('/auth/send-otp', data),
+    ...options,
+  });
+}
+
+export function useCaptcha() {
+  return useQuery({
+    queryKey: ['auth', 'captcha'],
+    queryFn: () => api.get<{ captchaId: string; svg: string }>('/auth/captcha'),
+    staleTime: 0,
+    gcTime: 0,
+  });
+}
+
+export function useRegister(options?: UseMutationOptions<any, Error, RegisterInput>) {
+  return useMutation({
+    mutationFn: (data) => api.post('/auth/register', data),
+    ...options,
+  });
+}
+
+export function useCompleteProfile(options?: UseMutationOptions<{ user: User }, Error, CompleteProfileInput>) {
+  return useMutation({
+    mutationFn: (data) => api.post('/auth/complete-profile', data),
     ...options,
   });
 }

@@ -24,15 +24,38 @@ export type NotificationChannel = 'SMS' | 'WHATSAPP' | 'EMAIL' | 'PUSH' | 'IN_AP
 
 export interface User {
   id: string;
+  username?: string;
   phone: string;
   email?: string;
   name: string;
+  dateOfBirth?: string;
+  location?: string;
+  state?: string;
+  district?: string;
+  city?: string;
+  pinCode?: string;
   role: UserRole;
   avatarUrl?: string;
   isActive: boolean;
   createdAt: string;
   lastLoginAt?: string;
 }
+
+export interface RegisterInput {
+  username: string;
+  phone: string;
+  email: string;
+  dateOfBirth: string;
+  location: string;
+  state: string;
+  district: string;
+  city: string;
+  pinCode: string;
+  captchaId: string;
+  captchaAnswer: string;
+}
+
+export type CompleteProfileInput = Omit<RegisterInput, 'phone'>;
 
 export interface Department {
   id: string;
