@@ -135,6 +135,12 @@ model Ticket {
   slaDueAt              DateTime?     @map("sla_due_at")
   slaPausedAt           DateTime?     @map("sla_paused_at")
   slaBreachLevel        SlaTier?      @map("sla_breach_level")
+  matchedKeyword        String?       @map("matched_keyword")
+  isRepeated            Boolean       @default(false) @map("is_repeated")
+  closureCode           String?       @map("closure_code")
+  pendingVerificationAt DateTime?     @map("pending_verification_at")
+  adminOverrideCode     String?       @map("admin_override_code")
+  closedByOverride      Boolean       @default(false) @map("closed_by_override")
   closedAt              DateTime?     @map("closed_at")
   closedById            String?       @map("closed_by")
   closedBy              User?         @relation("TicketClosedBy", fields: [closedById], references: [id])
@@ -464,6 +470,17 @@ enum TicketPriority {
   STANDARD
   HIGH
   CRITICAL
+}
+
+model PriorityKeyword {
+  id        String         @id @default(uuid()) @map("id")
+  keyword   String         @unique @map("keyword")
+  priority  TicketPriority @default(CRITICAL) @map("priority")
+  isActive  Boolean        @default(true) @map("is_active")
+  createdAt DateTime       @default(now()) @map("created_at")
+
+  @@index([isActive])
+  @@map("priority_keywords")
 }
 
 enum MediaType {

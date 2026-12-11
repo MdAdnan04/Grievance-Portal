@@ -1,4 +1,4 @@
-﻿import express from 'express';
+import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
@@ -17,6 +17,7 @@ import mediaRoutes from './routes/media';
 import notificationRoutes from './routes/notifications';
 import dashboardRoutes from './routes/dashboard';
 import slaRoutes from './routes/sla';
+import priorityKeywordRoutes from './routes/priorityKeywords';
 import { closeQueues } from './lib/queues';
 
 dotenv.config();
@@ -63,6 +64,7 @@ app.use(`${env.API_PREFIX}/media`, authenticate, mediaRoutes);
 app.use(`${env.API_PREFIX}/notifications`, authenticate, notificationRoutes);
 app.use(`${env.API_PREFIX}/dashboard`, authenticate, dashboardRoutes);
 app.use(`${env.API_PREFIX}/sla`, authenticate, slaRoutes);
+app.use(`${env.API_PREFIX}/priority-keywords`, authenticate, priorityKeywordRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

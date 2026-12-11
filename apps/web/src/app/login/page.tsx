@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
 import { useSendOtp, useVerifyOtp } from '@/hooks/use-api';
 import { useAuthStore } from '@/lib/stores';
 import { setTokens, setUser } from '@/lib/auth-storage';
@@ -13,6 +14,7 @@ import { isProfileComplete } from '@/components/complete-profile-modal';
 
 export default function LoginPage() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const setAuth = useAuthStore((s) => s.setAuth);
   const [step, setStep] = useState<'phone' | 'code'>('phone');
   const [phone, setPhone] = useState('');
@@ -44,6 +46,7 @@ export default function LoginPage() {
       {
         onSuccess: (data: any) => {
           const { user, accessToken, refreshToken } = data;
+          queryClient.clear();
           setAuth(user, accessToken, refreshToken);
           setTokens(accessToken, refreshToken);
           setUser(user);

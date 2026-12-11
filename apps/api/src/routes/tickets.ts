@@ -2,19 +2,23 @@ import { Router, Response } from 'express';
 import { z } from 'zod';
 import { asyncHandler, AppError } from '../middleware/errorHandler';
 import { authenticate, AuthenticatedRequest, authorize } from '../middleware/auth';
-import { createTicketSchema, updateTicketSchema, ticketQuerySchema, citizenVerificationSchema, fieldProofSchema } from '../utils/validators';
+import { createTicketSchema, updateTicketSchema, ticketQuerySchema, citizenVerificationSchema, fieldProofSchema, adminCloseSchema } from '../utils/validators';
 import prisma from '../lib/prisma';
 import { addJob } from '../lib/queues';
 import { classifyTicket, generateEmbedding, verifyBeforeAfter, analyzeRepeatFailure } from '../services/gemini';
 import { findDepartmentByLocation, findNearbyTickets, mergeTickets, checkGeofence, calculateSlaDueDate } from '../services/spatial';
-import { notifyTicketStakeholders, createInAppNotification } from '../services/notifications';
+import { notifyTicketStakeholders, createInAppNotification, notifyAdmins } from '../services/notifications';
 import { pauseSlaClock, resumeSlaClock, scheduleSlaCheck, checkSlaBreaches } from '../services/sla';
+import { evaluateKeywordPriority } from '../services/priorityKeywords';
+import { detectAndEscalateRepeatIssue } from '../services/repeatDetection';
 import { processMediaUpload, getPresignedMediaUploadUrl, getMediaDownloadUrl } from '../services/media';
 import { Prisma } from '@prisma/client';
 import { v4 as uuidv4 } from 'uuid';
 import { getMediaType } from '../services/media';
 
 const router = Router();
+const generateFourDigitCode = () => String(Math.floor(1000 + Math.random() * 9000));
+const ADMIN_OVERRIDE_HOURS = Number(process.env.ADMIN_OVERRIDE_HOURS || 48);
 
 router.post('/', asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
   const data = createTicketSchema.parse(req.body);
@@ -59,7 +63,7 @@ router.post('/', asyncHandler(async (req: AuthenticatedRequest, res: Response) =
   
   const status = aiClassification.confidence >= 0.75 ? 'ROUTED' : 'TRIAGE_QUEUE';
   const dbStatus = status === 'TRIAGE_QUEUE' ? 'TRIAGEQUEUE' : status;
-  const priority =
+  const aiPriority =
     aiClassification.severity === 'Critical'
       ? 'CRITICAL'
       : aiClassification.severity === 'High'
@@ -67,6 +71,11 @@ router.post('/', asyncHandler(async (req: AuthenticatedRequest, res: Response) =
         : aiClassification.severity === 'Low'
           ? 'LOW'
           : 'STANDARD';
+  const keywordEval = await evaluateKeywordPriority(
+    `${data.title} ${data.description || ''}`,
+    aiPriority
+  );
+  const priority = keywordEval.finalPriority;
   const slaDueAt = await calculateSlaDueDate(finalCategoryId, priority);
 
   const ticketId = uuidv4();
@@ -99,6 +108,8 @@ router.post('/', asyncHandler(async (req: AuthenticatedRequest, res: Response) =
       ai_classification,
       ai_confidence,
       sla_due_at,
+      matched_keyword,
+      closure_code,
       created_by
     ) VALUES (
       ${ticketId}::uuid,
@@ -117,6 +128,8 @@ router.post('/', asyncHandler(async (req: AuthenticatedRequest, res: Response) =
       ${aiClassificationJson}::jsonb,
       ${aiClassification.confidence},
       ${slaDueAt},
+      ${keywordEval.matchedKeyword},
+      ${generateFourDigitCode()},
       ${userId}::uuid
     )
   `;
@@ -133,6 +146,22 @@ router.post('/', asyncHandler(async (req: AuthenticatedRequest, res: Response) =
   await prisma.ticketReporter.create({
     data: { ticketId: ticket.id, userId, isOriginalReporter: true },
   });
+
+  const repeatCheck = await detectAndEscalateRepeatIssue({
+    newTicketId: ticket.id,
+    newTicketNumber: ticket.ticketNumber,
+    title: ticket.title,
+    description: ticket.description || '',
+    latitude: data.location.latitude,
+    longitude: data.location.longitude,
+    categoryId: finalCategoryId,
+    departmentId: finalDepartmentId,
+    currentPriority: priority,
+  });
+  if (repeatCheck.isRepeated) {
+    (ticket as any).isRepeated = true;
+    ticket.priority = repeatCheck.escalatedPriority;
+  }
   
   if (data.mediaIds && data.mediaIds.length > 0) {
     await prisma.media.updateMany({
@@ -144,7 +173,22 @@ router.post('/', asyncHandler(async (req: AuthenticatedRequest, res: Response) =
   await addJob('aiClassification', 'enhance-classification', { ticketId: ticket.id });
   await scheduleSlaCheck(ticket.id);
   
-  await notifyTicketStakeholders(ticket.id, 'TICKET_CREATED', 'New Ticket Submitted', `Your ticket ${ticket.ticketNumber} has been submitted.`, ['PUSH', 'IN_APP']);
+  await notifyTicketStakeholders(
+    ticket.id,
+    'TICKET_CREATED',
+    'New Ticket Submitted',
+    `Your ticket ${ticket.ticketNumber} has been submitted. Your 4-digit closure code is ${ticket.closureCode}.`,
+    ['PUSH', 'IN_APP']
+  );
+
+  const overview = ticket.description ? `${ticket.title} — ${ticket.description.slice(0, 120)}` : ticket.title;
+  await notifyAdmins(
+    'NEW_TICKET',
+    `New Ticket #${ticket.ticketNumber} Raised`,
+    `[${ticket.priority}] ${ticket.department?.name ?? 'Triage Queue'} · By ${ticket.createdBy.name} (${ticket.createdBy.phone}): ${overview}`,
+    ticket.id,
+    { ticketNumber: ticket.ticketNumber, priority: ticket.priority }
+  );
   
   res.status(201).json({ ticket });
 }));
@@ -184,7 +228,8 @@ router.get('/', asyncHandler(async (req: AuthenticatedRequest, res: Response) =>
     };
   }
   
-  const [tickets, total] = await Promise.all([
+  const isStaffView = userRole !== 'CITIZEN';
+  const [rawTickets, total] = await Promise.all([
     prisma.ticket.findMany({
       where,
       include: {
@@ -196,13 +241,22 @@ router.get('/', asyncHandler(async (req: AuthenticatedRequest, res: Response) =>
         reporters: { include: { user: { select: { id: true, name: true } } } },
         _count: { select: { reporters: true, verifications: true } },
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: isStaffView
+        ? [{ priority: 'desc' }, { slaDueAt: 'asc' }, { createdAt: 'desc' }]
+        : { createdAt: 'desc' },
       skip: (query.page - 1) * query.limit,
       take: query.limit,
     }),
     prisma.ticket.count({ where }),
   ]);
-  
+
+  const tickets = isStaffView
+    ? [
+        ...rawTickets.filter((t) => t.status !== 'CLOSED' && t.status !== 'CANCELLED'),
+        ...rawTickets.filter((t) => t.status === 'CLOSED' || t.status === 'CANCELLED'),
+      ]
+    : rawTickets;
+
   res.json({ tickets, total, page: query.page, limit: query.limit, totalPages: Math.ceil(total / query.limit) });
 }));
 
@@ -304,8 +358,39 @@ router.get('/:id', asyncHandler(async (req: AuthenticatedRequest, res: Response)
     const isReporter = ticket.reporters.some(r => r.userId === userId);
     if (!isReporter) throw new AppError(403, 'Access denied');
   }
-  
-  res.json({ ticket });
+
+  let adminOverrideCode: string | null = null;
+  let adminOverrideUnlocked = false;
+  let overrideUnlockAt: Date | null = null;
+
+  if (ticket.status === 'PENDING_CITIZEN_VERIFICATION' && ticket.pendingVerificationAt) {
+    overrideUnlockAt = new Date(ticket.pendingVerificationAt.getTime() + ADMIN_OVERRIDE_HOURS * 3600 * 1000);
+    adminOverrideUnlocked = Date.now() >= overrideUnlockAt.getTime();
+
+    if (adminOverrideUnlocked && ['ADMIN', 'DEPT_SUPERVISOR', 'DEPT_HEAD', 'CITY_AUDITOR'].includes(userRole)) {
+      if (!ticket.adminOverrideCode) {
+        adminOverrideCode = generateFourDigitCode();
+        await prisma.ticket.update({
+          where: { id },
+          data: { adminOverrideCode },
+        });
+      } else {
+        adminOverrideCode = ticket.adminOverrideCode;
+      }
+    }
+  }
+
+  const sanitizedTicket = {
+    ...ticket,
+    closureCode: userRole === 'CITIZEN' ? ticket.closureCode : undefined,
+    adminOverrideCode: ['ADMIN', 'DEPT_SUPERVISOR', 'DEPT_HEAD', 'CITY_AUDITOR'].includes(userRole)
+      ? adminOverrideCode
+      : undefined,
+    adminOverrideUnlocked,
+    overrideUnlockAt,
+  };
+
+  res.json({ ticket: sanitizedTicket });
 }));
 
 router.patch('/:id', authenticate, authorize('DEPT_SUPERVISOR', 'DEPT_HEAD', 'CITY_AUDITOR', 'ADMIN'), asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
@@ -317,9 +402,19 @@ router.patch('/:id', authenticate, authorize('DEPT_SUPERVISOR', 'DEPT_HEAD', 'CI
   
   const oldStatus = ticket.status;
   const newStatus = data.status || ticket.status;
-  
+
+  if (newStatus === 'CLOSED' && oldStatus !== 'CLOSED') {
+    throw new AppError(
+      403,
+      `Tickets cannot be closed directly. The citizen must enter their 4-digit closure code, or wait ${ADMIN_OVERRIDE_HOURS}h for the admin override code.`,
+      'DIRECT_CLOSE_FORBIDDEN'
+    );
+  }
+
+  const updateData: any = { ...data };
   if (oldStatus !== newStatus) {
     if (newStatus === 'PENDING_CITIZEN_VERIFICATION') {
+      updateData.pendingVerificationAt = new Date();
       await pauseSlaClock(id);
     } else if (String(oldStatus) === 'PENDING_CITIZEN_VERIFICATION' && newStatus as string !== 'PENDING_CITIZEN_VERIFICATION') {
       await resumeSlaClock(id);
@@ -333,7 +428,7 @@ router.patch('/:id', authenticate, authorize('DEPT_SUPERVISOR', 'DEPT_HEAD', 'CI
   
   const updated = await prisma.ticket.update({
     where: { id },
-    data,
+    data: updateData,
     include: { department: true, category: true, assignedCrew: true, assignedSupervisor: true },
   });
   
@@ -363,6 +458,16 @@ router.post('/:id/verify', authenticate, authorize('CITIZEN'), asyncHandler(asyn
   });
   
   if (existingVerification) throw new AppError(400, 'Already voted on this ticket');
+
+  if (data.vote === 'approve') {
+    if (!data.closureCode || data.closureCode !== ticket.closureCode) {
+      throw new AppError(
+        400,
+        'Invalid 4-digit closure code. Please enter the 4-digit code shown on your ticket.',
+        'INVALID_CLOSURE_CODE'
+      );
+    }
+  }
   
   await prisma.$transaction(async (tx) => {
     await tx.citizenVerification.create({
@@ -399,12 +504,70 @@ router.post('/:id/verify', authenticate, authorize('CITIZEN'), asyncHandler(asyn
         
         await addJob('repeatFailureDetection', 'check-repeat-failure', { ticketId: id, trigger: 'closure' });
         
-        await notifyTicketStakeholders(id, 'TICKET_CLOSED', 'Ticket Closed', `Ticket ${ticket.ticketNumber} has been closed after citizen verification.`);
+        const citizenCloseMsg = `Ticket ${ticket.ticketNumber} was closed by the citizen using their 4-digit unique code.`;
+        await notifyTicketStakeholders(id, 'TICKET_CLOSED', 'Ticket Closed by Citizen', citizenCloseMsg);
+        await notifyAdmins('TICKET_CLOSED_BY_CITIZEN', `Ticket #${ticket.ticketNumber} Closed by Citizen`, citizenCloseMsg, id, { closedBy: 'citizen' });
       }
     }
   });
   
   res.json({ message: 'Verification recorded' });
+}));
+
+router.post('/:id/admin-close', authenticate, authorize('DEPT_SUPERVISOR', 'DEPT_HEAD', 'CITY_AUDITOR', 'ADMIN'), asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+  const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
+  const data = adminCloseSchema.parse(req.body);
+  const userId = req.user!.userId;
+
+  const ticket = await prisma.ticket.findUnique({ where: { id } });
+  if (!ticket) throw new AppError(404, 'Ticket not found');
+  if (ticket.status !== 'PENDING_CITIZEN_VERIFICATION') {
+    throw new AppError(400, 'Ticket must be in PENDING_CITIZEN_VERIFICATION to use admin override close');
+  }
+  if (!ticket.pendingVerificationAt) {
+    throw new AppError(400, 'Verification timer has not started for this ticket');
+  }
+
+  const unlockAt = new Date(ticket.pendingVerificationAt.getTime() + ADMIN_OVERRIDE_HOURS * 3600 * 1000);
+  if (Date.now() < unlockAt.getTime()) {
+    const hoursLeft = Math.ceil((unlockAt.getTime() - Date.now()) / (3600 * 1000));
+    throw new AppError(
+      403,
+      `Citizen still has time to enter their 4-digit code. Admin override unlocks in ${hoursLeft}h.`,
+      'OVERRIDE_LOCKED'
+    );
+  }
+
+  if (!ticket.adminOverrideCode || data.overrideCode !== ticket.adminOverrideCode) {
+    throw new AppError(400, 'Invalid 4-digit admin override code', 'INVALID_OVERRIDE_CODE');
+  }
+
+  const updated = await prisma.ticket.update({
+    where: { id },
+    data: {
+      status: 'CLOSED',
+      closedAt: new Date(),
+      closedById: userId,
+      closedByOverride: true,
+    },
+  });
+
+  await prisma.auditLog.create({
+    data: {
+      entityType: 'Ticket',
+      entityId: id,
+      action: 'TICKET_CLOSED_BY_ADMIN_OVERRIDE',
+      userId,
+      newValues: { reason: data.reason ?? 'Citizen did not verify within override window' },
+    },
+  });
+
+  await addJob('repeatFailureDetection', 'check-repeat-failure', { ticketId: id, trigger: 'closure' });
+  const adminCloseMsg = `Ticket ${ticket.ticketNumber} was closed by Admin using the override code after the verification window expired.`;
+  await notifyTicketStakeholders(id, 'TICKET_CLOSED', 'Ticket Closed by Admin', adminCloseMsg);
+  await notifyAdmins('TICKET_CLOSED_BY_ADMIN', `Ticket #${ticket.ticketNumber} Closed by Admin`, adminCloseMsg, id, { closedBy: 'admin' });
+
+  res.json({ ticket: updated });
 }));
 
 router.post('/:id/field-proof', authenticate, authorize('FIELD_CREW'), asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
@@ -471,9 +634,12 @@ router.post('/:id/field-proof', authenticate, authorize('FIELD_CREW'), asyncHand
   await prisma.media.update({ where: { id: data.mediaId }, data: { isFieldProof: true, verificationResult, verificationDetails } });
   
   if (verificationResult === 'PASS') {
-    await prisma.ticket.update({ where: { id }, data: { status: 'PENDING_CITIZEN_VERIFICATION' } });
+    await prisma.ticket.update({
+      where: { id },
+      data: { status: 'PENDING_CITIZEN_VERIFICATION', pendingVerificationAt: new Date() },
+    });
     await pauseSlaClock(id);
-    await notifyTicketStakeholders(id, 'FIELD_PROOF_VERIFIED', 'Field Proof Verified', `Field proof for ticket ${ticket.ticketNumber} has been verified. Awaiting citizen approval.`);
+    await notifyTicketStakeholders(id, 'FIELD_PROOF_VERIFIED', 'Field Proof Verified', `Field proof for ticket ${ticket.ticketNumber} has been verified. Enter your 4-digit closure code on your ticket page to close it.`);
   } else if (verificationResult === 'FAIL') {
     await notifyTicketStakeholders(id, 'FIELD_PROOF_REJECTED', 'Field Proof Rejected', `Field proof for ticket ${ticket.ticketNumber} did not match the reported issue. Please re-submit.`);
   }

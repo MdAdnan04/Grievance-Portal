@@ -57,6 +57,14 @@ export interface RegisterInput {
 
 export type CompleteProfileInput = Omit<RegisterInput, 'phone'>;
 
+export interface PriorityKeyword {
+  id: string;
+  keyword: string;
+  priority: TicketPriority;
+  isActive: boolean;
+  createdAt: string;
+}
+
 export interface Department {
   id: string;
   slug: string;
@@ -120,6 +128,13 @@ export interface Ticket {
   slaDueAt?: string;
   slaPausedAt?: string;
   slaBreachLevel?: SlaTier;
+  matchedKeyword?: string;
+  closureCode?: string;
+  pendingVerificationAt?: string;
+  adminOverrideCode?: string | null;
+  adminOverrideUnlocked?: boolean;
+  overrideUnlockAt?: string | null;
+  closedByOverride?: boolean;
   closedAt?: string;
   closedById?: string;
   cancellationReason?: string;
@@ -315,6 +330,7 @@ export interface UpdateTicketInput {
 
 export interface CitizenVerificationInput {
   vote: 'approve' | 'dispute';
+  closureCode?: string;
   reason?: string;
   disputeMediaId?: string;
 }

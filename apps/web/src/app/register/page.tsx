@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
 import { useCaptcha, useRegister, useVerifyOtp } from '@/hooks/use-api';
 import { useAuthStore } from '@/lib/stores';
 import { setTokens, setUser } from '@/lib/auth-storage';
@@ -12,6 +13,7 @@ import { Input } from '@/components/ui/input';
 
 export default function RegisterPage() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const setAuth = useAuthStore((s) => s.setAuth);
 
   const [step, setStep] = useState<'form' | 'otp'>('form');
@@ -87,6 +89,7 @@ export default function RegisterPage() {
       {
         onSuccess: (data: any) => {
           const { user, accessToken, refreshToken } = data;
+          queryClient.clear();
           setAuth(user, accessToken, refreshToken);
           setTokens(accessToken, refreshToken);
           setUser(user);

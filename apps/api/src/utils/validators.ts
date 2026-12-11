@@ -49,8 +49,14 @@ export const ticketQuerySchema = z.object({
 
 export const citizenVerificationSchema = z.object({
   vote: z.enum(['approve', 'dispute']),
+  closureCode: z.string().regex(/^\d{4}$/, 'Closure code must be 4 digits').optional(),
   reason: z.string().max(2000).optional(),
   disputeMediaId: z.string().uuid().optional(),
+});
+
+export const adminCloseSchema = z.object({
+  overrideCode: z.string().regex(/^\d{4}$/, 'Override code must be 4 digits'),
+  reason: z.string().max(1000).optional(),
 });
 
 export const fieldProofSchema = z.object({

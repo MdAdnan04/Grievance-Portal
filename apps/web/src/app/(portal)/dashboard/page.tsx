@@ -6,6 +6,9 @@ import {
   useDepartmentScorecard,
   useRepeatFailures,
   useAuditLogs,
+  usePriorityKeywords,
+  useCreatePriorityKeyword,
+  useDeletePriorityKeyword,
 } from '@/hooks/use-api';
 import { useRole } from '@/hooks/use-role';
 import { PageLoader } from '@/components/ui/spinner';
@@ -18,11 +21,12 @@ import { useConfirmRepeatFailure } from '@/hooks/use-api';
 export default function DashboardPage() {
   const { isAuditor, isAdmin, isDeptHead, canManage } = useRole();
   const { data, isLoading } = useDashboardOverview();
-  const [tab, setTab] = useState<'overview' | 'scorecard' | 'repeat' | 'audit'>('overview');
+  const [tab, setTab] = useState<'overview' | 'scorecard' | 'repeat' | 'audit' | 'keywords'>('overview');
 
   const showScorecard = isDeptHead || isAuditor || isAdmin;
   const showRepeat = isAuditor || isAdmin;
   const showAudit = isAuditor || isAdmin;
+  const showKeywords = isDeptHead || isAuditor || isAdmin;
 
   if (!canManage && !isAuditor) {
     return (
@@ -41,6 +45,7 @@ export default function DashboardPage() {
         {showScorecard && <TabButton active={tab === 'scorecard'} onClick={() => setTab('scorecard')}>Scorecard</TabButton>}
         {showRepeat && <TabButton active={tab === 'repeat'} onClick={() => setTab('repeat')}>Repeat failures</TabButton>}
         {showAudit && <TabButton active={tab === 'audit'} onClick={() => setTab('audit')}>Audit logs</TabButton>}
+        {showKeywords && <TabButton active={tab === 'keywords'} onClick={() => setTab('keywords')}>Priority Keywords</TabButton>}
       </div>
 
       {tab === 'overview' && (
@@ -82,6 +87,7 @@ export default function DashboardPage() {
       {tab === 'scorecard' && <ScorecardTab />}
       {tab === 'repeat' && <RepeatFailuresTab />}
       {tab === 'audit' && <AuditLogsTab />}
+      {tab === 'keywords' && <PriorityKeywordsTab />}
     </div>
   );
 }
@@ -238,6 +244,90 @@ function MiniStat({ label, value }: { label: string; value: any }) {
     <div>
       <p className="text-xs text-secondary-400">{label}</p>
       <p className="text-sm font-medium text-secondary-800 mt-0.5">{value ?? '—'}</p>
+    </div>
+  );
+}
+
+function PriorityKeywordsTab() {
+  const { data, isLoading } = usePriorityKeywords();
+  const createKw = useCreatePriorityKeyword();
+  const deleteKw = useDeletePriorityKeyword();
+  const [keyword, setKeyword] = useState('');
+  const [priority, setPriority] = useState<'CRITICAL' | 'HIGH' | 'STANDARD' | 'LOW'>('CRITICAL');
+
+  if (isLoading) return <PageLoader />;
+
+  const handleAdd = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!keyword.trim()) return;
+    createKw.mutate(
+      { keyword: keyword.trim(), priority },
+      {
+        onSuccess: () => {
+          toast.success('Keyword added');
+          setKeyword('');
+        },
+        onError: (err: any) => toast.error('Failed', err?.response?.data?.error || err.message),
+      }
+    );
+  };
+
+  return (
+    <div className="space-y-4">
+      <form onSubmit={handleAdd} className="card card-body flex flex-wrap items-end gap-3">
+        <div className="flex-1 min-w-[200px]">
+          <label className="label">Hazard Keyword / Phrase</label>
+          <input
+            className="input"
+            placeholder="e.g. broken live electrical wire"
+            value={keyword}
+            onChange={(e) => setKeyword(e.target.value)}
+            required
+          />
+        </div>
+        <div>
+          <label className="label">Priority</label>
+          <select
+            className="input"
+            value={priority}
+            onChange={(e) => setPriority(e.target.value as any)}
+          >
+            <option value="CRITICAL">CRITICAL</option>
+            <option value="HIGH">HIGH</option>
+            <option value="STANDARD">STANDARD</option>
+            <option value="LOW">LOW</option>
+          </select>
+        </div>
+        <Button type="submit" loading={createKw.isPending}>
+          Add Keyword
+        </Button>
+      </form>
+
+      <div className="card divide-y divide-secondary-100">
+        {data?.keywords?.length ? (
+          data.keywords.map((kw) => (
+            <div key={kw.id} className="flex items-center justify-between px-4 py-3">
+              <div className="flex items-center gap-3">
+                <span className="font-medium text-sm text-secondary-900">{kw.keyword}</span>
+                <span className="badge badge-primary">{kw.priority}</span>
+              </div>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() =>
+                  deleteKw.mutate(kw.id, {
+                    onSuccess: () => toast.success('Keyword removed'),
+                  })
+                }
+              >
+                Remove
+              </Button>
+            </div>
+          ))
+        ) : (
+          <EmptyState title="No keywords" description="Add hazard keywords to auto-prioritize urgent tickets." />
+        )}
+      </div>
     </div>
   );
 }

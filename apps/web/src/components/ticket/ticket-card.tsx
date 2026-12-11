@@ -37,8 +37,13 @@ export function TicketCard({ ticket }: { ticket: Ticket }) {
           {ticket.description && (
             <p className="text-sm text-secondary-500 mt-1 line-clamp-2">{ticket.description}</p>
           )}
-          <div className="flex items-center gap-3 mt-2">
+          <div className="flex flex-wrap items-center gap-2 mt-2">
             <StatusBadge status={ticket.status} />
+            {ticket.matchedKeyword && (
+              <span className="inline-flex items-center rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-medium text-rose-800">
+                Hazard: {ticket.matchedKeyword}
+              </span>
+            )}
             <span className="text-xs text-secondary-400">
               {formatRelativeTime(ticket.createdAt)}
             </span>

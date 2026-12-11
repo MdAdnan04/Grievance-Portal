@@ -18,6 +18,7 @@ import type {
   Media,
   RegisterInput,
   CompleteProfileInput,
+  PriorityKeyword,
 } from '@/types';
 
 const ticketKeys = {
@@ -96,6 +97,20 @@ export function useCitizenVerification(options?: UseMutationOptions<any, Error, 
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ id, data }) => api.post(`/tickets/${id}/verify`, data),
+    onSuccess: (_, { id }) => {
+      queryClient.invalidateQueries({ queryKey: ticketKeys.detail(id) });
+      queryClient.invalidateQueries({ queryKey: ticketKeys.lists() });
+      queryClient.invalidateQueries({ queryKey: ticketKeys.stats() });
+    },
+    ...options,
+  });
+}
+
+export function useAdminCloseTicket(options?: UseMutationOptions<any, Error, { id: string; overrideCode: string; reason?: string }>) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, overrideCode, reason }) =>
+      api.post(`/tickets/${id}/admin-close`, { overrideCode, reason }),
     onSuccess: (_, { id }) => {
       queryClient.invalidateQueries({ queryKey: ticketKeys.detail(id) });
       queryClient.invalidateQueries({ queryKey: ticketKeys.lists() });
@@ -244,7 +259,7 @@ const notificationKeys = {
   lists: () => [...notificationKeys.all, 'list'] as const,
 };
 
-export function useNotifications(page = 1, limit = 20, unreadOnly = false, options?: UseQueryOptions<NotificationsPage>) {
+export function useNotifications(page = 1, limit = 20, unreadOnly = false, options?: Partial<UseQueryOptions<NotificationsPage>>) {
   return useQuery({
     queryKey: [...notificationKeys.lists(), { page, limit, unreadOnly }],
     queryFn: () => api.get<NotificationsPage>('/notifications', { params: { page, limit, unreadOnly } }),
@@ -395,5 +410,33 @@ export function useResumeSLAClock(options?: UseMutationOptions<any, Error, strin
       queryClient.invalidateQueries({ queryKey: ticketKeys.stats() });
     },
     ...options,
+  });
+}
+
+export function usePriorityKeywords() {
+  return useQuery({
+    queryKey: ['priority-keywords'],
+    queryFn: () => api.get<{ keywords: PriorityKeyword[] }>('/priority-keywords'),
+  });
+}
+
+export function useCreatePriorityKeyword() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (data: { keyword: string; priority: string }) =>
+      api.post<{ keyword: PriorityKeyword }>('/priority-keywords', data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['priority-keywords'] });
+    },
+  });
+}
+
+export function useDeletePriorityKeyword() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.delete(`/priority-keywords/${id}`),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['priority-keywords'] });
+    },
   });
 }

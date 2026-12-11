@@ -1,4 +1,4 @@
-﻿import { getEnv } from '../config';
+import { getEnv } from '../config';
 import twilio from 'twilio';
 import nodemailer from 'nodemailer';
 import webpush from 'web-push';
@@ -176,6 +176,25 @@ export async function createInAppNotification(
       payload,
     },
   });
+}
+
+export async function notifyAdmins(
+  type: string,
+  title: string,
+  body: string,
+  ticketId?: string,
+  payload: Record<string, any> = {}
+) {
+  const admins = await prisma.user.findMany({
+    where: { role: 'ADMIN', isActive: true },
+    select: { id: true },
+  });
+
+  await Promise.all(
+    admins.map((admin) =>
+      createInAppNotification(admin.id, type, title, body, ticketId, ['IN_APP'], payload)
+    )
+  );
 }
 
 export async function notifyTicketStakeholders(

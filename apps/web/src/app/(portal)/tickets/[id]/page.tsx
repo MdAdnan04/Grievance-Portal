@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import { useTicket, useCitizenVerification, useUpdateTicket } from '@/hooks/use-api';
+import { useTicket, useCitizenVerification, useUpdateTicket, useAdminCloseTicket } from '@/hooks/use-api';
 import { useRole } from '@/hooks/use-role';
 import { StatusBadge, PriorityBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -14,7 +14,7 @@ import type { TicketStatus } from '@/types';
 
 const STATUS_OPTIONS: TicketStatus[] = [
   'SUBMITTED', 'ROUTED', 'TRIAGE_QUEUE', 'ASSIGNED', 'IN_PROGRESS',
-  'PENDING_FIELD_PROOF', 'PENDING_CITIZEN_VERIFICATION', 'DISPUTED', 'CLOSED', 'CANCELLED',
+  'PENDING_FIELD_PROOF', 'PENDING_CITIZEN_VERIFICATION', 'DISPUTED', 'CANCELLED',
 ];
 
 export default function TicketDetailPage() {
@@ -24,7 +24,10 @@ export default function TicketDetailPage() {
   const { isCitizen, canManage } = useRole();
   const { data, isLoading } = useTicket(id);
   const verify = useCitizenVerification();
+  const adminClose = useAdminCloseTicket();
   const update = useUpdateTicket();
+  const [closureCodeInput, setClosureCodeInput] = useState('');
+  const [overrideCodeInput, setOverrideCodeInput] = useState('');
   const [disputeReason, setDisputeReason] = useState('');
   const [showDispute, setShowDispute] = useState(false);
 
@@ -41,10 +44,34 @@ export default function TicketDetailPage() {
   const canVerify = isCitizen && ticket.status === 'PENDING_CITIZEN_VERIFICATION';
 
   const handleApprove = () => {
+    if (closureCodeInput.length !== 4) {
+      toast.error('4-digit code required', 'Please enter your 4-digit closure code.');
+      return;
+    }
     verify.mutate(
-      { id, data: { vote: 'approve' } },
+      { id, data: { vote: 'approve', closureCode: closureCodeInput } },
       {
-        onSuccess: () => toast.success('Verification recorded', 'Thank you for confirming the fix.'),
+        onSuccess: () => {
+          toast.success('Ticket closed', 'Thank you for confirming with your 4-digit code.');
+          setClosureCodeInput('');
+        },
+        onError: (err: any) => toast.error('Failed', err?.response?.data?.error || err.message),
+      }
+    );
+  };
+
+  const handleAdminClose = () => {
+    if (overrideCodeInput.length !== 4) {
+      toast.error('4-digit code required', 'Please enter the 4-digit admin override code.');
+      return;
+    }
+    adminClose.mutate(
+      { id, overrideCode: overrideCodeInput },
+      {
+        onSuccess: () => {
+          toast.success('Ticket closed by override', 'Ticket has been closed.');
+          setOverrideCodeInput('');
+        },
         onError: (err: any) => toast.error('Failed', err?.response?.data?.error || err.message),
       }
     );
@@ -91,7 +118,12 @@ export default function TicketDetailPage() {
             <p className="text-xs text-secondary-400">#{ticket.ticketNumber}</p>
             <h1 className="text-xl font-bold text-secondary-900 mt-1">{ticket.title}</h1>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {ticket.matchedKeyword && (
+              <span className="inline-flex items-center rounded-full bg-rose-100 px-2.5 py-0.5 text-xs font-medium text-rose-800">
+                Hazard: {ticket.matchedKeyword}
+              </span>
+            )}
             <PriorityBadge priority={ticket.priority} />
             <StatusBadge status={ticket.status} />
           </div>
@@ -111,18 +143,78 @@ export default function TicketDetailPage() {
           />
         </div>
 
+        {isCitizen && ticket.closureCode && ticket.status !== 'CLOSED' && (
+          <div className="rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 flex items-center justify-between">
+            <div>
+              <p className="text-xs font-semibold text-sky-900 uppercase tracking-wide">
+                Your 4-Digit Closure Code
+              </p>
+              <p className="text-xs text-sky-700 mt-0.5">
+                Keep this private. Enter it below once the work is fixed to close this ticket.
+              </p>
+            </div>
+            <span className="font-mono text-2xl font-bold tracking-widest text-sky-900 bg-white px-3 py-1 rounded border border-sky-200">
+              {ticket.closureCode}
+            </span>
+          </div>
+        )}
+
         {canManage && (
-          <div className="pt-4 border-t border-secondary-200">
-            <label className="label">Update status</label>
-            <select
-              className="input sm:max-w-xs"
-              value={ticket.status}
-              onChange={(e) => handleStatusChange(e.target.value as TicketStatus)}
-            >
-              {STATUS_OPTIONS.map((s) => (
-                <option key={s} value={s}>{s.replace(/_/g, ' ')}</option>
-              ))}
-            </select>
+          <div className="pt-4 border-t border-secondary-200 space-y-4">
+            <div>
+              <label className="label">Update status</label>
+              <select
+                className="input sm:max-w-xs"
+                value={ticket.status}
+                onChange={(e) => handleStatusChange(e.target.value as TicketStatus)}
+              >
+                {STATUS_OPTIONS.map((s) => (
+                  <option key={s} value={s}>{s.replace(/_/g, ' ')}</option>
+                ))}
+              </select>
+            </div>
+
+            {ticket.status === 'PENDING_CITIZEN_VERIFICATION' && (
+              <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 space-y-3">
+                <h3 className="text-sm font-semibold text-amber-900">Admin Closure Lock</h3>
+                {!ticket.adminOverrideUnlocked ? (
+                  <p className="text-xs text-amber-800">
+                    Waiting for citizen to enter their 4-digit closure code. Admin override
+                    unlocks{' '}
+                    {ticket.overrideUnlockAt
+                      ? `on ${formatDateTime(ticket.overrideUnlockAt)}`
+                      : 'after 48 hours'}
+                    .
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    <p className="text-xs text-amber-900">
+                      Citizen did not verify within the window. Your 4-digit admin override code:{' '}
+                      <strong className="font-mono text-base bg-white px-2 py-0.5 rounded border border-amber-300">
+                        {ticket.adminOverrideCode}
+                      </strong>
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        placeholder="Enter 4-digit code"
+                        value={overrideCodeInput}
+                        onChange={(e) => setOverrideCodeInput(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                        className="input w-44 text-center font-mono tracking-widest"
+                      />
+                      <Button
+                        size="sm"
+                        onClick={handleAdminClose}
+                        loading={adminClose.isPending}
+                      >
+                        Close with Override Code
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -169,13 +261,23 @@ export default function TicketDetailPage() {
               </div>
             </div>
           ) : (
-            <div className="flex gap-2">
-              <Button size="sm" onClick={handleApprove} loading={verify.isPending}>
-                Yes, it\u2019s fixed
-              </Button>
-              <Button variant="outline" size="sm" onClick={() => setShowDispute(true)}>
-                No, still an issue
-              </Button>
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  placeholder="Enter 4-digit code"
+                  value={closureCodeInput}
+                  onChange={(e) => setClosureCodeInput(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                  className="input w-44 text-center font-mono tracking-widest"
+                />
+                <Button size="sm" onClick={handleApprove} loading={verify.isPending}>
+                  Verify &amp; Close Ticket
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => setShowDispute(true)}>
+                  No, still an issue
+                </Button>
+              </div>
             </div>
           )}
         </div>

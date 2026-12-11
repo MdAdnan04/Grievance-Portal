@@ -3,10 +3,13 @@
 import { useEffect, useState } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import Link from 'next/link';
+import { useQueryClient } from '@tanstack/react-query';
 import { useAuthStore, useUIStore } from '@/lib/stores';
+import { clearTokens } from '@/lib/auth-storage';
 import { cn, getRoleColor } from '@/lib/utils';
 import type { UserRole } from '@/types';
 import { CompleteProfileModal } from '@/components/complete-profile-modal';
+import { NotificationBell } from '@/components/layout/notification-bell';
 
 interface NavItem {
   href: string;
@@ -27,6 +30,7 @@ const NAV_ITEMS: NavItem[] = [
 export function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
+  const queryClient = useQueryClient();
   const [mounted, setMounted] = useState(false);
   const { user, isAuthenticated, clearAuth } = useAuthStore();
   const { sidebarOpen, mobileMenuOpen, setMobileMenuOpen } = useUIStore();
@@ -54,11 +58,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const handleLogout = () => {
     clearAuth();
-    if (typeof window !== 'undefined') {
-      localStorage.removeItem('accessToken');
-      localStorage.removeItem('refreshToken');
-      localStorage.removeItem('user');
-    }
+    clearTokens();
+    queryClient.clear();
     router.replace('/login');
   };
 
@@ -161,11 +162,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </svg>
           </button>
           <div className="flex-1" />
-          <Link href="/notifications" className="relative text-secondary-500 hover:text-secondary-700">
-            <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
-            </svg>
-          </Link>
+          <NotificationBell />
         </header>
         <main className="flex-1 p-4 lg:p-6 max-w-7xl w-full mx-auto">{children}</main>
       </div>

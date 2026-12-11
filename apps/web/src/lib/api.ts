@@ -1,5 +1,5 @@
 import axios, { AxiosInstance, AxiosError, InternalAxiosRequestConfig } from 'axios';
-import { getAccessToken, setTokens, clearTokens, isTokenExpired } from './auth-storage';
+import { getAccessToken, getRefreshToken, setTokens, clearTokens, isTokenExpired } from './auth-storage';
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api/v1';
 
@@ -54,7 +54,7 @@ class ApiClient {
     if (this.refreshPromise) return this.refreshPromise;
 
     this.refreshPromise = (async () => {
-      const refreshToken = localStorage.getItem('refreshToken');
+      const refreshToken = getRefreshToken();
       if (!refreshToken) throw new Error('No refresh token');
 
       const response = await axios.post(`${API_BASE_URL}/auth/refresh`, { refreshToken });
