@@ -119,6 +119,11 @@ export default function TicketDetailPage() {
             <h1 className="text-xl font-bold text-secondary-900 mt-1">{ticket.title}</h1>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {ticket.isRepeated && (
+              <span className="inline-flex items-center rounded-full bg-purple-100 px-2.5 py-0.5 text-xs font-medium text-purple-800">
+                Repeated Issue
+              </span>
+            )}
             {ticket.matchedKeyword && (
               <span className="inline-flex items-center rounded-full bg-rose-100 px-2.5 py-0.5 text-xs font-medium text-rose-800">
                 Hazard: {ticket.matchedKeyword}

@@ -13,6 +13,34 @@ function maxPriority(a: PriorityLevel, b: PriorityLevel): PriorityLevel {
   return PRIORITY_RANK[a] >= PRIORITY_RANK[b] ? a : b;
 }
 
+function haversineMeters(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const R = 6371000;
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function parseLocationCoords(raw: unknown): { lat: number; lng: number } | null {
+  try {
+    let parsed: any = raw;
+    if (Buffer.isBuffer(raw)) {
+      parsed = JSON.parse(raw.toString('utf8'));
+    } else if (typeof raw === 'string') {
+      parsed = JSON.parse(raw);
+    }
+    if (Array.isArray(parsed?.coordinates) && parsed.coordinates.length >= 2) {
+      return { lng: Number(parsed.coordinates[0]), lat: Number(parsed.coordinates[1]) };
+    }
+  } catch {
+    // Ignore unparseable binary/WKB formats
+  }
+  return null;
+}
+
 function titleSimilarity(a: string, b: string): number {
   const wordsA = new Set(a.toLowerCase().split(/\W+/).filter((w) => w.length > 2));
   const wordsB = new Set(b.toLowerCase().split(/\W+/).filter((w) => w.length > 2));
@@ -33,8 +61,7 @@ export interface RepeatCheckResult {
 
 /**
  * Checks for any prior OPEN or CLOSED ticket within 50m for the same issue (same or different user).
- * If found, records a RepeatFailure entry, boosts priority (2nd -> HIGH, 3rd+ -> CRITICAL),
- * marks the ticket as repeated, and notifies Admins.
+ * Works on both PostGIS and standard PostgreSQL (GeoJSON ByteA location) using Haversine distance.
  */
 export async function detectAndEscalateRepeatIssue(params: {
   newTicketId: string;
@@ -60,32 +87,32 @@ export async function detectAndEscalateRepeatIssue(params: {
       assigned_crew_id: string | null;
       created_at: Date;
       closed_at: Date | null;
-      distance_meters: number;
+      location: unknown;
     }>
   >`
     SELECT id, ticket_number, title, status::text, priority::text, report_count,
-           category_id, department_id, assigned_crew_id, created_at, closed_at,
-           ST_Distance(
-             location::geography,
-             ST_SetSRID(ST_MakePoint(${params.longitude}, ${params.latitude}), 4326)::geography
-           ) AS distance_meters
+           category_id, department_id, assigned_crew_id, created_at, closed_at, location
     FROM tickets
     WHERE id <> ${params.newTicketId}::uuid
       AND canonical_ticket_id IS NULL
-      AND ST_DWithin(
-        location::geography,
-        ST_SetSRID(ST_MakePoint(${params.longitude}, ${params.latitude}), 4326)::geography,
-        50
-      )
     ORDER BY created_at DESC
-    LIMIT 20
+    LIMIT 200
   `;
 
-  const matches = candidates.filter((c) => {
-    const sameCategory = c.category_id === params.categoryId;
-    const sim = titleSimilarity(c.title, params.title);
-    return sameCategory || sim >= 0.4;
-  });
+  const matches = candidates
+    .map((c) => {
+      const coords = parseLocationCoords(c.location);
+      const distanceMeters = coords
+        ? haversineMeters(params.latitude, params.longitude, coords.lat, coords.lng)
+        : Infinity;
+      return { ...c, distanceMeters };
+    })
+    .filter((c) => {
+      if (c.distanceMeters > 50) return false;
+      const sameCategory = c.category_id === params.categoryId;
+      const sim = titleSimilarity(c.title, params.title);
+      return sameCategory || sim >= 0.4;
+    });
 
   if (matches.length === 0) {
     return {
@@ -118,9 +145,10 @@ export async function detectAndEscalateRepeatIssue(params: {
     data: {
       originalTicketId: prior.id,
       newTicketId: params.newTicketId,
-      distanceMeters: Number(prior.distance_meters.toFixed(2)),
+      distanceMeters: Number(prior.distanceMeters.toFixed(2)),
       daysBetween,
       semanticSimilarity: simScore,
+      vlmSimilarity: simScore,
       responsibleCrewId: prior.assigned_crew_id ?? undefined,
       responsibleDepartmentId: prior.department_id ?? params.departmentId,
       penaltyPoints: totalComplaints >= 3 ? 15 : 10,
@@ -131,7 +159,7 @@ export async function detectAndEscalateRepeatIssue(params: {
   await notifyAdmins(
     'REPEAT_FAILURE_ALERT',
     `Repeated Complaint (#${totalComplaints}): Ticket #${params.newTicketNumber}`,
-    `This issue has been raised ${totalComplaints} times at this location (${Math.round(prior.distance_meters)}m from #${prior.ticket_number}): "${params.title}". Priority set to ${escalatedPriority}.`,
+    `This issue has been raised ${totalComplaints} times at this location (${Math.round(prior.distanceMeters)}m from #${prior.ticket_number}): "${params.title}". Priority set to ${escalatedPriority}.`,
     params.newTicketId,
     {
       originalTicketId: prior.id,

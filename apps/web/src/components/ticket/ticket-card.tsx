@@ -39,6 +39,11 @@ export function TicketCard({ ticket }: { ticket: Ticket }) {
           )}
           <div className="flex flex-wrap items-center gap-2 mt-2">
             <StatusBadge status={ticket.status} />
+            {ticket.isRepeated && (
+              <span className="inline-flex items-center rounded-full bg-purple-100 px-2 py-0.5 text-[11px] font-medium text-purple-800">
+                Repeated Issue
+              </span>
+            )}
             {ticket.matchedKeyword && (
               <span className="inline-flex items-center rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-medium text-rose-800">
                 Hazard: {ticket.matchedKeyword}

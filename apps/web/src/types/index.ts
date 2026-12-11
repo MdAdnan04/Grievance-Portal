@@ -129,6 +129,7 @@ export interface Ticket {
   slaPausedAt?: string;
   slaBreachLevel?: SlaTier;
   matchedKeyword?: string;
+  isRepeated?: boolean;
   closureCode?: string;
   pendingVerificationAt?: string;
   adminOverrideCode?: string | null;
