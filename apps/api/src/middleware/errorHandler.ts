@@ -26,10 +26,11 @@ export function errorHandler(
   logger.error({ err, path: req.path, method: req.method }, 'Request error');
   
   if (err instanceof ZodError) {
+    const issues = err.issues || (err as any).errors || [];
     res.status(400).json({
       error: 'Validation failed',
       code: 'VALIDATION_ERROR',
-      details: err.errors.map(e => ({
+      details: issues.map((e: any) => ({
         field: e.path.join('.'),
         message: e.message,
       })),

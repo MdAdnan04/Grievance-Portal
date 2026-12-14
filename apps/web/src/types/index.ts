@@ -138,6 +138,7 @@ export interface Ticket {
   closedByOverride?: boolean;
   closedAt?: string;
   closedById?: string;
+  closedBy?: { id: string; name: string; role?: UserRole };
   cancellationReason?: string;
   createdById: string;
   createdAt: string;

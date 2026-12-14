@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { useTicket, useCitizenVerification, useUpdateTicket, useAdminCloseTicket } from '@/hooks/use-api';
 import { useRole } from '@/hooks/use-role';
+import { useAuthStore } from '@/lib/stores';
 import { StatusBadge, PriorityBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { PageLoader } from '@/components/ui/spinner';
@@ -21,6 +22,7 @@ export default function TicketDetailPage() {
   const params = useParams();
   const id = params.id as string;
   const router = useRouter();
+  const user = useAuthStore((s) => s.user);
   const { isCitizen, canManage } = useRole();
   const { data, isLoading } = useTicket(id);
   const verify = useCitizenVerification();
@@ -147,6 +149,52 @@ export default function TicketDetailPage() {
             value={ticket.slaDueAt ? formatDateTime(ticket.slaDueAt) : '—'}
           />
         </div>
+
+        {ticket.status === 'CLOSED' && (
+          <div
+            className={`rounded-lg border px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 ${
+              ticket.closedByOverride
+                ? 'border-amber-200 bg-amber-50'
+                : 'border-emerald-200 bg-emerald-50'
+            }`}
+          >
+            <div>
+              <p
+                className={`text-sm font-semibold ${
+                  ticket.closedByOverride ? 'text-amber-900' : 'text-emerald-900'
+                }`}
+              >
+                {ticket.closedByOverride
+                  ? 'Ticket closed by Admin (override)'
+                  : isCitizen || (user?.id && user.id === ticket.closedById)
+                    ? 'Ticket closed by you'
+                    : 'Ticket closed by user'}
+              </p>
+              <p
+                className={`text-xs mt-0.5 ${
+                  ticket.closedByOverride ? 'text-amber-800' : 'text-emerald-800'
+                }`}
+              >
+                {ticket.closedByOverride
+                  ? isCitizen
+                    ? 'This ticket was closed by an administrator using the override code after the verification window expired.'
+                    : `Closed by ${ticket.closedBy?.name || 'Admin'} using the 4-digit admin override code.`
+                  : isCitizen || (user?.id && user.id === ticket.closedById)
+                    ? 'You closed this ticket using your 4-digit verification code.'
+                    : `Closed by ${ticket.closedBy?.name || 'the citizen'} from the user end using their 4-digit verification code.`}
+              </p>
+            </div>
+            {ticket.closedAt && (
+              <span
+                className={`text-xs font-medium whitespace-nowrap ${
+                  ticket.closedByOverride ? 'text-amber-700' : 'text-emerald-700'
+                }`}
+              >
+                {formatDateTime(ticket.closedAt)}
+              </span>
+            )}
+          </div>
+        )}
 
         {isCitizen && ticket.closureCode && ticket.status !== 'CLOSED' && (
           <div className="rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 flex items-center justify-between">

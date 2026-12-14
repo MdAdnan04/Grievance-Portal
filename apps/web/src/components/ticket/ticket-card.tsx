@@ -4,9 +4,22 @@ import Link from 'next/link';
 import type { Ticket } from '@/types';
 import { StatusBadge, PriorityBadge } from '@/components/ui/badge';
 import { formatRelativeTime } from '@/lib/utils';
+import { useAuthStore } from '@/lib/stores';
+import { useRole } from '@/hooks/use-role';
 
 export function TicketCard({ ticket }: { ticket: Ticket }) {
   const thumbnail = ticket.media?.[0];
+  const user = useAuthStore((s) => s.user);
+  const { isCitizen } = useRole();
+
+  const closureLabel =
+    ticket.status === 'CLOSED'
+      ? ticket.closedByOverride
+        ? 'Closed by Admin'
+        : isCitizen || (user?.id && user.id === ticket.closedById)
+          ? 'Closed by you'
+          : 'Closed by user'
+      : null;
 
   return (
     <Link
@@ -39,6 +52,17 @@ export function TicketCard({ ticket }: { ticket: Ticket }) {
           )}
           <div className="flex flex-wrap items-center gap-2 mt-2">
             <StatusBadge status={ticket.status} />
+            {closureLabel && (
+              <span
+                className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                  ticket.closedByOverride
+                    ? 'bg-amber-100 text-amber-800'
+                    : 'bg-emerald-100 text-emerald-800'
+                }`}
+              >
+                {closureLabel}
+              </span>
+            )}
             {ticket.isRepeated && (
               <span className="inline-flex items-center rounded-full bg-purple-100 px-2 py-0.5 text-[11px] font-medium text-purple-800">
                 Repeated Issue

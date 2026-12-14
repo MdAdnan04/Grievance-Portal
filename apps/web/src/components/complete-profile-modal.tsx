@@ -88,7 +88,8 @@ export function CompleteProfileModal() {
           toast.success('Registration complete', 'Your profile details have been saved.');
         },
         onError: (err: any) => {
-          toast.error('Could not save profile', err?.response?.data?.error || err.message);
+          const detailMsg = err?.response?.data?.details?.[0]?.message;
+          toast.error('Could not save profile', detailMsg || err?.response?.data?.error || err.message);
           updateField('captchaAnswer', '');
           refreshCaptcha();
         },

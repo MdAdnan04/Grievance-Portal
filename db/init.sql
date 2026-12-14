@@ -1,4 +1,4 @@
-﻿-- Custom types
+-- Custom types
 CREATE TYPE "UserRole" AS ENUM ('CITIZEN', 'FIELD_CREW', 'DEPT_SUPERVISOR', 'DEPT_HEAD', 'CITY_AUDITOR', 'ADMIN');
 CREATE TYPE "TicketStatus" AS ENUM (
   'SUBMITTED',
@@ -20,9 +20,16 @@ CREATE TYPE "NotificationChannel" AS ENUM ('SMS', 'WHATSAPP', 'EMAIL', 'PUSH', '
 -- Users table
 CREATE TABLE users (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  username VARCHAR(255) UNIQUE,
   phone VARCHAR(20) UNIQUE NOT NULL,
   email VARCHAR(255) UNIQUE,
   name VARCHAR(255) NOT NULL,
+  date_of_birth DATE,
+  location TEXT,
+  state VARCHAR(255),
+  district VARCHAR(255),
+  city VARCHAR(255),
+  pin_code VARCHAR(20),
   role "UserRole" NOT NULL DEFAULT 'CITIZEN',
   avatar_url TEXT,
   is_active BOOLEAN DEFAULT true,
@@ -99,6 +106,12 @@ CREATE TABLE tickets (
   sla_due_at TIMESTAMPTZ,
   sla_paused_at TIMESTAMPTZ,
   sla_breach_level "SlaTier",
+  matched_keyword VARCHAR(255),
+  is_repeated BOOLEAN DEFAULT false,
+  closure_code VARCHAR(10),
+  pending_verification_at TIMESTAMPTZ,
+  admin_override_code VARCHAR(10),
+  closed_by_override BOOLEAN DEFAULT false,
   closed_at TIMESTAMPTZ,
   closed_by UUID REFERENCES users(id),
   cancellation_reason TEXT,
@@ -589,6 +602,90 @@ ON CONFLICT (category_id, priority) DO NOTHING;
 INSERT INTO users (phone, email, name, role, phone_verified_at, is_active)
 VALUES ('+15550000000', 'admin@city.gov', 'System Administrator', 'ADMIN', NOW(), true)
 ON CONFLICT (phone) DO NOTHING;
+
+-- Priority keywords table & default seeds (emergency + everyday layman words)
+CREATE TABLE IF NOT EXISTS priority_keywords (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  keyword VARCHAR(100) UNIQUE NOT NULL,
+  priority "TicketPriority" NOT NULL DEFAULT 'CRITICAL',
+  is_active BOOLEAN DEFAULT true,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_priority_keywords_active ON priority_keywords(is_active);
+
+INSERT INTO priority_keywords (keyword, priority) VALUES
+  -- Critical / Emergency hazards
+  ('emergency', 'CRITICAL'),
+  ('danger', 'CRITICAL'),
+  ('dangerous', 'CRITICAL'),
+  ('urgent', 'CRITICAL'),
+  ('immediate', 'CRITICAL'),
+  ('fire', 'CRITICAL'),
+  ('gas leak', 'CRITICAL'),
+  ('live wire', 'CRITICAL'),
+  ('electric shock', 'CRITICAL'),
+  ('electrocuted', 'CRITICAL'),
+  ('sparking', 'CRITICAL'),
+  ('short circuit', 'CRITICAL'),
+  ('open manhole', 'CRITICAL'),
+  ('manhole', 'CRITICAL'),
+  ('collapsed', 'CRITICAL'),
+  ('collapse', 'CRITICAL'),
+  ('sinkhole', 'CRITICAL'),
+  ('flood', 'CRITICAL'),
+  ('flooding', 'CRITICAL'),
+  ('burst pipe', 'CRITICAL'),
+  ('accident', 'CRITICAL'),
+  ('fallen tree', 'CRITICAL'),
+  ('tree fell', 'CRITICAL'),
+  -- High priority / common layman complaints
+  ('broken', 'HIGH'),
+  ('outage', 'HIGH'),
+  ('no power', 'HIGH'),
+  ('power cut', 'HIGH'),
+  ('no light', 'HIGH'),
+  ('no water', 'HIGH'),
+  ('water cut', 'HIGH'),
+  ('sewage', 'HIGH'),
+  ('sewer', 'HIGH'),
+  ('overflow', 'HIGH'),
+  ('overflowing', 'HIGH'),
+  ('blocked', 'HIGH'),
+  ('clogged', 'HIGH'),
+  ('jammed', 'HIGH'),
+  ('stink', 'HIGH'),
+  ('bad smell', 'HIGH'),
+  ('foul smell', 'HIGH'),
+  ('dirty water', 'HIGH'),
+  ('contaminated', 'HIGH'),
+  ('leak', 'HIGH'),
+  ('leaking', 'HIGH'),
+  ('pothole', 'HIGH'),
+  ('big hole', 'HIGH'),
+  ('deep hole', 'HIGH'),
+  ('signal not working', 'HIGH'),
+  ('traffic jam', 'HIGH'),
+  ('garbage pile', 'HIGH'),
+  ('trash pile', 'HIGH'),
+  ('dark street', 'HIGH'),
+  ('spark', 'HIGH'),
+  ('exposed wire', 'HIGH'),
+  -- Standard everyday words
+  ('garbage', 'STANDARD'),
+  ('trash', 'STANDARD'),
+  ('rubbish', 'STANDARD'),
+  ('litter', 'STANDARD'),
+  ('dustbin', 'STANDARD'),
+  ('streetlight', 'STANDARD'),
+  ('street light', 'STANDARD'),
+  ('sidewalk', 'STANDARD'),
+  ('footpath', 'STANDARD'),
+  ('drain', 'STANDARD'),
+  ('signage', 'STANDARD'),
+  ('playground', 'STANDARD'),
+  ('smell', 'STANDARD'),
+  ('waterlogging', 'STANDARD')
+ON CONFLICT (keyword) DO NOTHING;
 
 
 
